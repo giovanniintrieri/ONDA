@@ -1,0 +1,56 @@
+# Compila "Onda Prova": si installa accanto a Onda, con dati separati e firma di prova.
+# Viene pubblicata come pre-release, quindi non raggiunge gli aggiornamenti automatici di Onda.
+name: Onda Prova
+on:
+  push:
+    branches: [fix/controllo-metadati]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: onda-prova
+  cancel-in-progress: true
+jobs:
+  prova:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Android SDK 36
+        run: |
+          set +o pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" > /dev/null
+      - name: Firma di prova stabile
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: onda-prova-keystore-1
+      - name: Prepara la versione separata
+        run: |
+          set -e
+          sed -i "s/applicationId 'it.onda.player'/applicationId 'it.onda.player.prova'/" android/app/build.gradle
+          sed -i 's/android:label="Onda"/android:label="Onda Prova"/' android/app/src/main/AndroidManifest.xml
+          sed -i 's/^updateUrl=.*/updateUrl=/' android/release.properties
+          grep -q "it.onda.player.prova" android/app/build.gradle
+          grep -q "Onda Prova" android/app/src/main/AndroidManifest.xml
+      - name: Compila l'APK
+        run: node scripts/build-android.mjs
+      - name: Test Java
+        run: .android-tools/gradle-8.13/bin/gradle --no-daemon -p android testDebugUnitTest
+      - name: Pubblica la pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk onda-prova.apk
+          gh release create "prova-${{ github.run_number }}" onda-prova.apk --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "Onda Prova ${{ github.run_number }}" \
+            --notes "Versione di prova con il nuovo riconoscimento di titolo, artista e generi. Si installa accanto a Onda e ha una libreria separata."
