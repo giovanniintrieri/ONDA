@@ -68,7 +68,7 @@ public final class AudioImporter {
                     t.put("coverUrl","https://appassets.androidplatform.net/covers/"+id+".jpg");}
             }
         }catch(Exception e){android.util.Log.w("Onda","Metadati non disponibili; conservo il file audio",e);}finally{reader.release();}
-        for(String field:new String[]{"title","artist","album","genre"})if(overrides.has(field))t.put(field,overrides.getString(field));
+        for(String field:new String[]{"title","artist","album","genre","tags"})if(overrides.has(field))t.put(field,overrides.getString(field));
         File destination=LibraryStore.mediaFile(context,id);
         synchronized(store) {
         if(store.read("tracks",id)!=null)return null;
