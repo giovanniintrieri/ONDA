@@ -126,7 +126,7 @@ public class DownloadMetadataTest {
         JSONObject selected=DownloadMetadata.searchTrack("https://youtu.be/GlueSong123","Song","Artist");
         for(String field:new String[]{"name","artist","duration"}) {
             DownloadMetadata.Resolved result=DownloadMetadata.resolve(glueVideo(),selected,(method,artist,title)->{
-                assertEquals("track.getInfo",method);
+                if(!method.equals("track.getInfo"))return new JSONObject();
                 JSONObject response=match();
                 response.getJSONObject("track").put(field,field.equals("artist")?new JSONObject().put("name","Other"):field.equals("duration")?"240000":"Other");
                 return response;
@@ -204,6 +204,23 @@ public class DownloadMetadataTest {
     @Test public void attemptsAreBounded() throws Exception {
         int[] calls={0};
         DownloadMetadata.resolve(new JSONObject().put("title","A & B feat. C - D & E - F | G: H (Live)").put("channel","Z").put("duration",200),(m,a,t)->{calls[0]++;return new JSONObject();});
-        assertTrue(calls[0]<=6);
+        assertTrue(calls[0]<=9);
+    }
+
+    private String artistGenre(String video,String channel,String... artists) throws Exception {
+        DownloadMetadata.Resolved result=DownloadMetadata.resolve(new JSONObject().put("title",video).put("channel",channel).put("duration",200),(m,a,t)->{
+            if(m.equals("artist.getTopTags"))for(String known:artists)if(known.equalsIgnoreCase(a))
+                return new JSONObject().put("toptags",new JSONObject().put("tag",new JSONArray().put(new JSONObject().put("name","shoegaze")).put(new JSONObject().put("name","seen live"))));
+            return new JSONObject();
+        });
+        assertFalse(result.verified);return result.tags.getString("genre");
+    }
+    @Test public void unknownSongUsesGenresOfItsArtist() throws Exception {
+        assertEquals("shoegaze",artistGenre("Artista - Brano raro","Etichetta","Artista"));
+        assertEquals("shoegaze",artistGenre("Artista & Ospite - Brano raro","Etichetta","Artista"));
+        assertEquals("shoegaze",artistGenre("Artista - Doppio","Artista","Artista","Doppio"));
+        assertEquals("",artistGenre("Artista - Doppio","Etichetta","Artista","Doppio"));
+        assertEquals("",artistGenre("Artista - Brano (Remix)","Artista","Artista"));
+        assertEquals("",artistGenre("Artista - Brano raro","Etichetta"));
     }
 }

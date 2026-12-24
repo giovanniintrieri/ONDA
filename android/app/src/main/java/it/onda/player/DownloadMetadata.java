@@ -243,6 +243,8 @@ public final class DownloadMetadata {
             if (listeners > bestListeners) { best = candidate; bestTrack = track; bestListeners = listeners; }
             if (listeners >= TRUSTED_LISTENERS) break;
         }
+        if (best == null && !unavailable && tags.optString("genre").isEmpty() && artistGenres(info, tags, chosenArtist, source))
+            return new Resolved(tags, origin + " · brano non confermato, generi dell'artista", false);
         if (best == null) return new Resolved(tags, unavailable ? selected ? "Last.fm non disponibile · mantenuti titolo e artista selezionati" : "Last.fm non disponibile · mantenuti i metadati YouTube"
             : origin + (wrongDuration ? " · durata Last.fm diversa" : " · nessuna corrispondenza sicura su Last.fm"), false);
         String artist = DownloadRules.text(bestTrack.getJSONObject("artist").optString("name"));
@@ -264,6 +266,35 @@ public final class DownloadMetadata {
         if (!genres.isEmpty()) tags.put("genre",String.join("; ",genres.values()));
         if (!others.isEmpty()) tags.put("tags",String.join("; ",others.values()));
         return new Resolved(tags,note,true);
+    }
+    /** Brano sconosciuto a Last.fm: usa i generi dell'artista, se è chiaro chi sia. Il brano resta da controllare. */
+    private static boolean artistGenres(JSONObject info, JSONObject tags, String chosenArtist, Source source) {
+        String artist = tags.optString("artist").split(";")[0].trim(), title = tags.optString("title");
+        if (DownloadRules.key(artist).isEmpty() || DIFFERENT_SOUND.matcher(title).find()) return false;
+        boolean sure = structured(info);
+        for (String known : knownArtists(info, chosenArtist)) if (DownloadRules.key(known).equals(DownloadRules.key(artist))) sure = true;
+        try {
+            LinkedHashMap<String,String> genres = new LinkedHashMap<>(), others = new LinkedHashMap<>();
+            artistTags(artist, title, genres, others, source);
+            String main = artist.split("(?i)\\s*,\\s*|\\s+(?:&|x|vs\\.?|e|and)\\s+")[0];
+            if (genres.isEmpty() && !main.equals(artist)) artistTags(main, title, genres, others, source);
+            if (genres.isEmpty()) return false;
+            if (!sure) {
+                // "Brano - Artista"? Se anche il titolo è un artista con dei generi, non si può scegliere.
+                LinkedHashMap<String,String> reversed = new LinkedHashMap<>();
+                artistTags(takeGuests(withoutVersion(title), new ArrayList<>()), artist, reversed, new LinkedHashMap<>(), source);
+                if (!reversed.isEmpty()) return false;
+            }
+            tags.put("genre",String.join("; ",genres.values()));
+            if (!others.isEmpty()) tags.put("tags",String.join("; ",others.values()));
+            return true;
+        } catch (Exception ignored) { return false; }
+    }
+    private static void artistTags(String artist, String title, LinkedHashMap<String,String> genres, LinkedHashMap<String,String> others, Source source) throws Exception {
+        JSONObject found = source.get("artist.getTopTags", artist, title).optJSONObject("toptags");
+        JSONObject owner = found == null ? null : found.optJSONObject("@attr");
+        if (owner != null && owner.has("artist") && !DownloadRules.key(owner.optString("artist")).equals(DownloadRules.key(artist))) return;
+        collect(found, genres, others);
     }
     /** Nessun tag va perso: quelli che non sono generi restano nel campo separato "tags". */
     private static void collect(JSONObject container, LinkedHashMap<String,String> genres, LinkedHashMap<String,String> others) {
