@@ -14,6 +14,8 @@ jobs:
   prova:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    env:
+      ANDROID_USER_HOME: ${{ github.workspace }}/.android-prova
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -32,8 +34,13 @@ jobs:
       - name: Firma di prova stabile
         uses: actions/cache@v4
         with:
-          path: ~/.android/debug.keystore
-          key: onda-prova-keystore-1
+          path: .android-prova/debug.keystore
+          key: onda-prova-keystore-2
+      - name: Crea la firma di prova se manca
+        run: |
+          mkdir -p "$ANDROID_USER_HOME"
+          [ -f "$ANDROID_USER_HOME/debug.keystore" ] || keytool -genkeypair -keystore "$ANDROID_USER_HOME/debug.keystore" -storetype PKCS12 -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10950 -dname "CN=Onda Prova"
+          keytool -list -v -keystore "$ANDROID_USER_HOME/debug.keystore" -storepass android | grep "SHA256:"
       - name: Prepara la versione separata
         run: |
           set -e
@@ -50,6 +57,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          "$(ls -d "$ANDROID_HOME"/build-tools/3* | sort -V | tail -1)/apksigner" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk | grep "SHA-256"
           cp android/app/build/outputs/apk/debug/app-debug.apk onda-prova.apk
           gh release create "prova-${{ github.run_number }}" onda-prova.apk --prerelease --latest=false --target "$GITHUB_SHA" \
             --title "Onda Prova ${{ github.run_number }}" \
